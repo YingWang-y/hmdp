@@ -1,6 +1,7 @@
 package com.hmdp.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.hmdp.dto.LoginFormDTO;
 import com.hmdp.dto.Result;
 import com.hmdp.entity.User;
 
@@ -16,5 +17,19 @@ import javax.servlet.http.HttpSession;
  */
 public interface IUserService extends IService<User> {
 
+    /**
+     * generate a code to phone
+     * @param phone
+     * @param session
+     * @return
+     */
     Result sendCode(String phone, HttpSession session);
+
+    /**
+     * login with code
+     * @param loginForm
+     * @param session
+     * @return
+     */
+    Result loginWithCode(LoginFormDTO loginForm, HttpSession session);
 }
