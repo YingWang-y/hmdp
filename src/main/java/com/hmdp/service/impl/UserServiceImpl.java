@@ -1,6 +1,5 @@
 package com.hmdp.service.impl;
 
-import cn.hutool.Hutool;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.RandomUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -33,7 +32,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     @Override
     public Result sendCode(String phone, HttpSession session) {
         //1.if this phone is an invalid phone number
-        if(phone == null || !RegexUtils.isPhoneInvalid(phone)){
+        if (phone == null || !RegexUtils.isPhoneInvalid(phone)) {
             return Result.fail("invalid phone");
         }
         //2.get a random number
@@ -41,7 +40,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         //3.send this code to phone
         //send code API
         //4.set the code into session
-        session.setAttribute("validateCode",code);
+        session.setAttribute("validateCode", code);
         log.info("phone is : {}, and validate code is :{}", phone, code);
         return Result.ok();
     }
@@ -51,25 +50,35 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         String phone = loginForm.getPhone();
         String code = loginForm.getCode();
         //1.verify phone
-        if(phone ==null || !RegexUtils.isPhoneInvalid(phone)){
+        if (phone == null || !RegexUtils.isPhoneInvalid(phone)) {
             return Result.fail("invalid phone");
         }
         //2.verify code
         Object validateCode = session.getAttribute("validateCode");
-        if(validateCode ==null || !((String) validateCode).toString().equals(code)){
+        if (validateCode == null || !((String) validateCode).toString().equals(code)) {
             return Result.fail("invalid code");
         }
 
         //3. if this user doesn't exist, create
         User user = query().eq("phone", phone).one();
-        if(user== null){
-            user= new User();
-            user.setPhone(phone);
-            user.setNickName(USER_NICK_NAME_PREFIX + RandomUtil.randomString(4));
-            save(user);
-        }
+        if (user == null) {
+            user = createUserWithPhone(phone);
 
+        }
+        //4. remove this validate code
+        session.removeAttribute("validateCode");
+        //5. set this user to session
+        UserDTO userDTO = BeanUtil.copyProperties(user, UserDTO.class);
+        session.setAttribute("user", userDTO);
         log.info("login successfully with phone : {}, and code is :{}", phone, code);
-        return Result.ok(BeanUtil.copyProperties(user, UserDTO.class));
+        return Result.ok();
+    }
+
+    private User createUserWithPhone(String phone) {
+        User user = new User();
+        user.setPhone(phone);
+        user.setNickName(USER_NICK_NAME_PREFIX + RandomUtil.randomString(4));
+        save(user);
+        return user;
     }
 }
