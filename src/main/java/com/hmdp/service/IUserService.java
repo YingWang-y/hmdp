@@ -9,7 +9,7 @@ import javax.servlet.http.HttpSession;
 
 /**
  * <p>
- *  服务类
+ * 服务类
  * </p>
  *
  * @author 虎哥
@@ -19,17 +19,17 @@ public interface IUserService extends IService<User> {
 
     /**
      * generate a code to phone
+     *
      * @param phone
-     * @param session
      * @return
      */
-    Result sendCode(String phone, HttpSession session);
+    Result sendCode(String phone);
 
     /**
      * login with code
+     *
      * @param loginForm
-     * @param session
      * @return
      */
-    Result loginWithCode(LoginFormDTO loginForm, HttpSession session);
+    Result loginWithCode(LoginFormDTO loginForm);
 }
