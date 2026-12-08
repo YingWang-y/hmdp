@@ -36,10 +36,14 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
         if (StrUtil.isNotBlank(shopValue)) {
             return Result.ok(JSONUtil.toBean(shopValue, Shop.class));
         }
+        if(shopValue !=null){
+            return Result.fail("shop doesn't exist");
+        }
         //if it doesn't exist in the redis, then query from database
         Shop shop = getBaseMapper().selectById(id);
         //if this record doesn't exist
         if (shop == null) {
+            stringRedisTemplate.opsForValue().set(RedisConstants.CACHE_SHOP_KEY + id, "",RedisConstants.CACHE_NULL_TTL, TimeUnit.MINUTES);
             return Result.fail("This record doesn't exist");
         }
         //else set into redis
