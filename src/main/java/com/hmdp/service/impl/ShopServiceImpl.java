@@ -69,6 +69,15 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
                 }
                 return queryShopMutex(id);
             }
+            //double check this key doesn't exist
+            shopValue = stringRedisTemplate.opsForValue().get(RedisConstants.CACHE_SHOP_KEY + id);
+
+            if (StrUtil.isNotBlank(shopValue)) {
+                return JSONUtil.toBean(shopValue, Shop.class);
+            }
+            if (shopValue != null) {
+                return null;
+            }
             //if it doesn't exist in the redis, then query from database
             shop = getBaseMapper().selectById(id);
             try {
