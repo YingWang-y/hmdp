@@ -10,6 +10,10 @@ public class RedisConstants {
 
     public static final Long CACHE_SHOP_TTL = 30L;
     public static final String CACHE_SHOP_KEY = "cache:shop:";
+    public static final String CACHE_SHOP_TYPE_KEY = "cache:shop:type";
+
+    public static final long LOCK_RETRY_INTERVAL_MS = 50L;
+    public static final long LOCK_MAX_WAIT_MS = 3000L;
 
     public static final String LOCK_SHOP_KEY = "lock:shop:";
     public static final Long LOCK_SHOP_TTL = 10L;
