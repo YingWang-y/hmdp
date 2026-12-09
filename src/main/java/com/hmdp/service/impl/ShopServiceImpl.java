@@ -16,9 +16,13 @@ import org.springframework.stereotype.Service;
 
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+
+import static com.hmdp.utils.RedisConstants.LOCK_MAX_WAIT_MS;
+import static com.hmdp.utils.RedisConstants.LOCK_RETRY_INTERVAL_MS;
 
 /**
  * <p>
@@ -169,60 +173,83 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
      * @return
      */
     private Shop queryShopMutex(Long id) {
+        String lockShopKey = RedisConstants.LOCK_SHOP_KEY + id;
         //try to query from redis
-        String shopValue = stringRedisTemplate.opsForValue().get(RedisConstants.CACHE_SHOP_KEY + id);
-        //if it exists in the redis
-        if (StrUtil.isNotBlank(shopValue)) {
-            return JSONUtil.toBean(shopValue, Shop.class);
+        String cacheKey = RedisConstants.CACHE_SHOP_KEY + id;
+
+        long startTime = System.nanoTime();
+
+        while (true) {
+            //1.retrieve cached data
+            String shopValue = stringRedisTemplate.opsForValue().get(cacheKey);
+
+            if (shopValue != null) {
+                return deserializeCachedShop(shopValue);
+            }
+            //2.check the maximum waiting time
+            if (System.nanoTime() - startTime >= TimeUnit.MILLISECONDS.toNanos(LOCK_MAX_WAIT_MS)) {
+                throw new IllegalStateException("Timed out waiting for shop cache:" + id);
+
+            }
+            //3. attempt to acquire the mutex lock
+
+            if (!tryLock(lockShopKey)) {
+                waitForRetry();
+                continue;
+            }
+
+            try {
+                //4.double-check the cache
+                shopValue = stringRedisTemplate.opsForValue().get(cacheKey);
+
+                if (StrUtil.isNotBlank(shopValue)) {
+                    return deserializeCachedShop(shopValue);
+                }
+                //5.rebuild the cache
+                return rebuildShopCache(id, cacheKey);
+            } finally {
+                unLock(lockShopKey);
+            }
         }
-        if (shopValue != null) {
+
+
+    }
+
+    private void waitForRetry() {
+        try {
+            Thread.sleep(LOCK_RETRY_INTERVAL_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException(e);
+        }
+    }
+
+
+    private Shop rebuildShopCache(Long id, String cacheKey) {
+        Shop shop = getBaseMapper().selectById(id);
+        try {
+            //mock complex process of service
+            Thread.sleep(300);
+        } catch (InterruptedException e) {
+            throw new RuntimeException(e);
+        }
+        //if this record doesn't exist
+        if (shop == null) {
+            //save an invalid key to solve the cache penetration issue.
+            stringRedisTemplate.opsForValue().set(cacheKey, "", RedisConstants.CACHE_NULL_TTL, TimeUnit.MINUTES);
             return null;
         }
-        Shop shop = null;
-        String lockShopKey = RedisConstants.LOCK_SHOP_KEY + id;
-
-        boolean lockFlag = tryLock(lockShopKey);
-        if (!lockFlag) {
-            try {
-                Thread.sleep(200);
-            } catch (InterruptedException e) {
-                throw new RuntimeException(e);
-            }
-            return queryShopMutex(id);
-        }
-        try {
-
-            //double check this key doesn't exist
-            shopValue = stringRedisTemplate.opsForValue().get(RedisConstants.CACHE_SHOP_KEY + id);
-
-            if (StrUtil.isNotBlank(shopValue)) {
-                return JSONUtil.toBean(shopValue, Shop.class);
-            }
-            if (shopValue != null) {
-                return null;
-            }
-            //if it doesn't exist in the redis, then query from database
-            shop = getBaseMapper().selectById(id);
-            try {
-                //mock complex process of service
-                Thread.sleep(300);
-            } catch (InterruptedException e) {
-                throw new RuntimeException(e);
-            }
-            //if this record doesn't exist
-            if (shop == null) {
-                //save an invalid key to solve the cache penetration issue.
-                stringRedisTemplate.opsForValue().set(RedisConstants.CACHE_SHOP_KEY + id, "", RedisConstants.CACHE_NULL_TTL, TimeUnit.MINUTES);
-                return null;
-            }
-            //else set into redis
-            stringRedisTemplate.opsForValue().set(RedisConstants.CACHE_SHOP_KEY + id, JSONUtil.toJsonStr(shop), RedisConstants.CACHE_SHOP_TTL, TimeUnit.MINUTES);
-        } catch (RuntimeException runtimeException) {
-            runtimeException.printStackTrace();
-        } finally {
-            unLock(lockShopKey);
-        }
+        //else set into redis
+        stringRedisTemplate.opsForValue().set(cacheKey, JSONUtil.toJsonStr(shop), RedisConstants.CACHE_SHOP_TTL, TimeUnit.MINUTES);
         return shop;
+    }
+
+    private Shop deserializeCachedShop(String value) {
+        if (StrUtil.isBlank(value)) {
+            return null;
+        }
+
+        return JSONUtil.toBean(value, Shop.class);
     }
 
     /**
