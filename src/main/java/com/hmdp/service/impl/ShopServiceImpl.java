@@ -9,6 +9,7 @@ import com.hmdp.dto.Result;
 import com.hmdp.entity.Shop;
 import com.hmdp.mapper.ShopMapper;
 import com.hmdp.service.IShopService;
+import com.hmdp.utils.RedisCacheUtils;
 import com.hmdp.utils.RedisConstants;
 import com.hmdp.utils.RedisData;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -36,45 +37,50 @@ import static com.hmdp.utils.RedisConstants.LOCK_RETRY_INTERVAL_MS;
 public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IShopService {
     @Resource
     private StringRedisTemplate stringRedisTemplate;
+    @Resource
+    private RedisCacheUtils redisCacheUtils;
     private static final ExecutorService CACHE_REBUILD_EXERCUTOR = Executors.newFixedThreadPool(10);
 
     @Override
     public Result queryShopById(Long id) {
         //1.缓存穿透 cache penetration
 //        Shop shop = queryShop(id);
+//        Shop shop = redisCacheUtils.query(RedisConstants.CACHE_SHOP_KEY, id, RedisConstants.CACHE_SHOP_TTL, TimeUnit.SECONDS, Shop.class, this::getById);
         //2.利用互斥锁解决缓存击穿问题use mutex lock to solve the cache stampede's problem
         //if it doesn't exist in redis, then query from database
 //        Shop shop = queryShopMutex(id);
         //3.利用逻辑过期方式解决缓存击穿问题use logical cache expiration
-        Shop shop = queryShopLogicalExpiration(id);
+//        Shop shop = queryShopLogicalExpiration(id);
+        Shop shop = redisCacheUtils.queryWithLogicalExpiration(RedisConstants.CACHE_SHOP_KEY, id, RedisConstants.CACHE_SHOP_TTL, TimeUnit.SECONDS, Shop.class, this::getById);
+
         if (shop == null) {
             return Result.fail("invalid shop info!");
         }
         return Result.ok(shop);
     }
 
-    private RedisData getDataFromRedis(String key) {
-        String shopValue = stringRedisTemplate.opsForValue().get(key);
-        Shop shop = null;
-        // record exists
-        if (StrUtil.isBlank(shopValue)) {
-            return null;
-        }
-        return JSONUtil.toBean(shopValue, RedisData.class);
-    }
-
-    private boolean isExpired(RedisData redisData) {
-
-        return redisData.getExpireTime().isBefore(LocalDateTime.now());
-    }
-
-    private Shop deserializeShop(RedisData redisData) {
-        if (null == redisData.getData()) {
-            return null;
-        }
-        JSONObject jsonObject = (JSONObject) redisData.getData();
-        return JSONUtil.toBean(jsonObject, Shop.class);
-    }
+//    private RedisData getDataFromRedis(String key) {
+//        String shopValue = stringRedisTemplate.opsForValue().get(key);
+//
+//        // record exists
+//        if (StrUtil.isBlank(shopValue)) {
+//            return null;
+//        }
+//        return JSONUtil.toBean(shopValue, RedisData.class);
+//    }
+//
+//    private boolean isExpired(RedisData redisData) {
+//
+//        return redisData.getExpireTime().isBefore(LocalDateTime.now());
+//    }
+//
+//    private Shop deserializeShop(RedisData redisData) {
+//        if (null == redisData.getData()) {
+//            return null;
+//        }
+//        JSONObject jsonObject = (JSONObject) redisData.getData();
+//        return JSONUtil.toBean(jsonObject, Shop.class);
+//    }
 
     /**
      * 逻辑过期方案-缓存击穿解决 cache stampede/cache breakdown
@@ -82,89 +88,89 @@ public class ShopServiceImpl extends ServiceImpl<ShopMapper, Shop> implements IS
      * @param id
      * @return
      */
-    private Shop queryShopLogicalExpiration(Long id) {
-        String lockShopKey = RedisConstants.LOCK_SHOP_KEY + id;
-        String cacheKey = RedisConstants.CACHE_SHOP_KEY + id;
-        //1.retrieve cached data from redis
-        RedisData redisData = getDataFromRedis(cacheKey);
-        if (redisData == null) {
-            return null;
-        }
+//    private Shop queryShopLogicalExpiration(Long id) {
+//        String lockShopKey = RedisConstants.LOCK_SHOP_KEY + id;
+//        String cacheKey = RedisConstants.CACHE_SHOP_KEY + id;
+//        //1.retrieve cached data from redis
+//        RedisData redisData = getDataFromRedis(cacheKey);
+//        if (redisData == null) {
+//            return null;
+//        }
+//
+//        Shop shop = deserializeShop(redisData);
+//
+//        //2.return cached data if it has not expired
+//        if (!isExpired(redisData)) {
+//            return shop;
+//        }
+//
+//        //3.attempt to acquire the mutex lock
+//        if (!tryLock(lockShopKey)) {
+//            //if it can't get the lock then return the expired one.
+//            return shop;
+//        }
+//
+//        boolean rebuildSubmitted = false;
+//        try {
+//
+//            //4.double-check the cache after acquiring the lock
+//            RedisData lastedRedisData = getDataFromRedis(cacheKey);
+//            //double check this key doesn't exist
+//            if (lastedRedisData == null) {
+//                return null;
+//            }
+//            // record exists
+//            shop = deserializeShop(lastedRedisData);
+//
+//            //get the logical cache expiration and if it's expired, try to get the lock
+////        if it exists in the redis and valid
+//            if (!isExpired(lastedRedisData)) {
+//                return shop;
+//            }
+//
+//
+//            //if it doesn't exist in the redis, then query from database
+////            rebuild cache
+//            CACHE_REBUILD_EXERCUTOR.submit(() -> {
+//                try {
+//                    saveShopToRedis(id);
+//                } catch (RuntimeException runtimeException) {
+//                    runtimeException.printStackTrace();
+//                } finally {
+//                    unLock(lockShopKey);
+//                }
+//            });
+//            rebuildSubmitted = true;
+//            return shop;
+//        } finally {
+//            if (!rebuildSubmitted) {
+//                unLock(lockShopKey);
+//            }
+//        }
+//    }
 
-        Shop shop = deserializeShop(redisData);
-
-        //2.return cached data if it has not expired
-        if (!isExpired(redisData)) {
-            return shop;
-        }
-
-        //3.attempt to acquire the mutex lock
-        if (!tryLock(lockShopKey)) {
-            //if it can't get the lock then return the expired one.
-            return shop;
-        }
-
-        boolean rebuildSubmitted = false;
-        try {
-
-            //4.double-check the cache after acquiring the lock
-            RedisData lastedRedisData = getDataFromRedis(cacheKey);
-            //double check this key doesn't exist
-            if (lastedRedisData == null) {
-                return null;
-            }
-            // record exists
-            shop = deserializeShop(lastedRedisData);
-
-            //get the logical cache expiration and if it's expired, try to get the lock
-//        if it exists in the redis and valid
-            if (!isExpired(lastedRedisData)) {
-                return shop;
-            }
-
-
-            //if it doesn't exist in the redis, then query from database
-//            rebuild cache
-            CACHE_REBUILD_EXERCUTOR.submit(() -> {
-                try {
-                    saveShopToRedis(id);
-                } catch (RuntimeException runtimeException) {
-                    runtimeException.printStackTrace();
-                } finally {
-                    unLock(lockShopKey);
-                }
-            });
-            rebuildSubmitted = true;
-            return shop;
-        } finally {
-            if (!rebuildSubmitted) {
-                unLock(lockShopKey);
-            }
-        }
-    }
-
-    private void saveShopToRedis(Long id) {
-        Shop shop = getBaseMapper().selectById(id);
-        String cacheKey = RedisConstants.CACHE_SHOP_KEY + id;
-        try {
-            //stimulate complex process of service
-            Thread.sleep(300);
-        } catch (InterruptedException e) {
-            throw new RuntimeException(e);
-        }
-
-        if (shop == null) {
-            return;
-        }
-        // set into redis
-        RedisData redisData = new RedisData();
-        //It's easy to test to set 30s here
-        redisData.setExpireTime(LocalDateTime.now().plusSeconds(RedisConstants.CACHE_SHOP_TTL));
-        redisData.setData(shop);
-
-        stringRedisTemplate.opsForValue().set(cacheKey, JSONUtil.toJsonStr(redisData));
-
-    }
+//    private void saveShopToRedis(Long id) {
+//        Shop shop = getBaseMapper().selectById(id);
+//        String cacheKey = RedisConstants.CACHE_SHOP_KEY + id;
+//        try {
+//            //stimulate complex process of service
+//            Thread.sleep(300);
+//        } catch (InterruptedException e) {
+//            throw new RuntimeException(e);
+//        }
+//
+//        if (shop == null) {
+//            return;
+//        }
+//        // set into redis
+//        RedisData redisData = new RedisData();
+//        //It's easy to test to set 30s here
+//        redisData.setExpireTime(LocalDateTime.now().plusSeconds(RedisConstants.CACHE_SHOP_TTL));
+//        redisData.setData(shop);
+//
+//        stringRedisTemplate.opsForValue().set(cacheKey, JSONUtil.toJsonStr(redisData));
+//
+//    }
 
     /**
      * 缓存击穿解决-加锁 cache stampede/cache breakdown
