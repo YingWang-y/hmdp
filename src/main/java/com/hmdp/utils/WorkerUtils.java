@@ -1,15 +1,11 @@
 package com.hmdp.utils;
 
-import cn.hutool.core.date.DateUtil;
-import cn.hutool.core.util.StrUtil;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
-import java.time.LocalDate;
+import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 
 /**
@@ -28,8 +24,12 @@ public class WorkerUtils {
     private StringRedisTemplate stringRedisTemplate;
 
     public long nextID(String prefix) {
+
+
         LocalDateTime now = LocalDateTime.now();
-        long currentTime = now.getSecond();
+
+        // 1. Generate timestamp
+        long currentTime = Instant.now().getEpochSecond();
         long diffTime = currentTime - BASE_TIME_STAMP;
 
         String format = now.format(DateTimeFormatter.ISO_DATE);
