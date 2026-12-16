@@ -54,8 +54,11 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
             return Result.fail("Sorry! :( It is out of stock!");
         }
         //deal with the stock
-        boolean updateStockFlag = seckillVoucherService.update().setSql("stock = stock -1").eq("voucher_id", voucherId).update();
-        if(!updateStockFlag){
+        boolean updateStockFlag = seckillVoucherService.update()
+                .setSql("stock = stock -1")
+                .eq("voucher_id", voucherId)
+                .gt("stock", 0).update();
+        if (!updateStockFlag) {
             return Result.fail("Sorry! :( It is out of stock!");
         }
         //create a new order
