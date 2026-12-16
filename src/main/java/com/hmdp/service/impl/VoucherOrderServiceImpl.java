@@ -10,6 +10,8 @@ import com.hmdp.service.ISeckillVoucherService;
 import com.hmdp.service.IVoucherOrderService;
 import com.hmdp.utils.UserHolder;
 import com.hmdp.utils.WorkerUtils;
+import org.jetbrains.annotations.NotNull;
+import org.springframework.aop.framework.AopContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +35,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     private WorkerUtils workerUtils;
 
     @Override
-    @Transactional
+
     public Result flashSale(Long voucherId) {
         //1. get the voucherId
         SeckillVoucher voucherOrder = seckillVoucherService.getById(voucherId);
@@ -53,6 +55,27 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         if (voucherOrder.getStock() < 1) {
             return Result.fail("Sorry! :( It is out of stock!");
         }
+        UserDTO user = UserHolder.getUser();
+        synchronized (user.getId().toString().intern()) {
+            IVoucherOrderService proxy = (IVoucherOrderService) AopContext.currentProxy();
+            return proxy.updateStock(voucherId);
+        }
+
+
+    }
+
+
+    @NotNull
+    @Transactional
+    public Result updateStock(Long voucherId) {
+        UserDTO user = UserHolder.getUser();
+        //same user can only get the same voucher once
+        Long count = query().eq("user_id", user.getId()).eq("voucher_id", voucherId).count();
+        if (count > 0) {
+            return Result.fail("sorry! You've got a voucher!");
+        }
+
+
         //deal with the stock
         boolean updateStockFlag = seckillVoucherService.update()
                 .setSql("stock = stock -1")
@@ -66,7 +89,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         long id = workerUtils.nextID("flashsale");
         newOrder.setId(id);
         newOrder.setVoucherId(voucherId);
-        UserDTO user = UserHolder.getUser();
+
         newOrder.setUserId(user.getId());
         boolean successFlag = this.save(newOrder);
 
@@ -76,7 +99,5 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         } else {
             return Result.fail("some error occurred.");
         }
-
-
     }
 }

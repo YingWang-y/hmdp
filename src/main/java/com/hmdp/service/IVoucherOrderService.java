@@ -15,4 +15,6 @@ import com.hmdp.entity.VoucherOrder;
 public interface IVoucherOrderService extends IService<VoucherOrder> {
 
     Result flashSale(Long voucherId);
+
+    Result updateStock(Long voucherId);
 }
