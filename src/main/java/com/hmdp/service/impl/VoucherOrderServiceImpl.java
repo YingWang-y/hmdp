@@ -8,10 +8,13 @@ import com.hmdp.entity.VoucherOrder;
 import com.hmdp.mapper.VoucherOrderMapper;
 import com.hmdp.service.ISeckillVoucherService;
 import com.hmdp.service.IVoucherOrderService;
+import com.hmdp.utils.ILockUtils;
 import com.hmdp.utils.UserHolder;
 import com.hmdp.utils.WorkerUtils;
+import com.hmdp.utils.impl.SimpleLockImpl;
 import org.jetbrains.annotations.NotNull;
 import org.springframework.aop.framework.AopContext;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +36,9 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     private ISeckillVoucherService seckillVoucherService;
     @Resource
     private WorkerUtils workerUtils;
+
+    @Resource
+    private StringRedisTemplate stringRedisTemplate;
 
     @Override
 
@@ -56,9 +62,18 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
             return Result.fail("Sorry! :( It is out of stock!");
         }
         UserDTO user = UserHolder.getUser();
-        synchronized (user.getId().toString().intern()) {
-            IVoucherOrderService proxy = (IVoucherOrderService) AopContext.currentProxy();
-            return proxy.updateStock(voucherId);
+
+
+        ILockUtils lockUtils = new SimpleLockImpl(user.getId().toString(), stringRedisTemplate);
+        boolean retrieveLockSuccess = lockUtils.retrieveLock(30);
+
+        if (!retrieveLockSuccess) {
+            return Result.fail("One person can only get one voucher at the same time");
+        }
+        try {
+            return updateStock(voucherId);
+        } finally {
+            lockUtils.releaseLock();
         }
 
 
