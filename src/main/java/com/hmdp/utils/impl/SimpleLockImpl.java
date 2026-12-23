@@ -2,9 +2,11 @@ package com.hmdp.utils.impl;
 
 import com.hmdp.utils.ILockUtils;
 import com.hmdp.utils.RedisConstants;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 
-import java.util.UUID;
+import java.util.Collections;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -18,6 +20,13 @@ public class SimpleLockImpl implements ILockUtils {
     private StringRedisTemplate stringRedisTemplate;
 
     private static final String LOCK_ID = cn.hutool.core.lang.UUID.randomUUID().toString(true);
+    private static final DefaultRedisScript<Long> UNLOCK_SCRIPT;
+    static {
+        UNLOCK_SCRIPT = new DefaultRedisScript<>() ;
+        UNLOCK_SCRIPT.setLocation(new ClassPathResource("unlock.lua"));
+        UNLOCK_SCRIPT.setResultType(Long.class);
+    }
+
 
     public SimpleLockImpl(String lockName, StringRedisTemplate stringRedisTemplate) {
         this.lockName = lockName;
@@ -37,13 +46,9 @@ public class SimpleLockImpl implements ILockUtils {
     @Override
     public void releaseLock() {
 
-        String lockId = stringRedisTemplate.opsForValue().get(RedisConstants.SECKILL_STOCK_KEY + lockName);
 
-        long threadId = Thread.currentThread().getId();
-        String oldLockId = LOCK_ID + ":" + threadId;
-        //solve the issue of  del the lock by mistake
-        if (oldLockId.equals(lockId)) {
-            stringRedisTemplate.delete(RedisConstants.SECKILL_STOCK_KEY + lockName);
-        }
+        String oldLockId = LOCK_ID + ":" + Thread.currentThread().getId();
+        stringRedisTemplate.execute(UNLOCK_SCRIPT, Collections.singletonList(RedisConstants.SECKILL_STOCK_KEY + lockName), oldLockId);
+
     }
 }
