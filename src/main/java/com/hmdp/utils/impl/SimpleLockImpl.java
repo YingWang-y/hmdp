@@ -4,6 +4,7 @@ import com.hmdp.utils.ILockUtils;
 import com.hmdp.utils.RedisConstants;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -13,8 +14,10 @@ import java.util.concurrent.TimeUnit;
  */
 public class SimpleLockImpl implements ILockUtils {
 
-    private String lockName ;
+    private String lockName;
     private StringRedisTemplate stringRedisTemplate;
+
+    private static final String LOCK_ID = cn.hutool.core.lang.UUID.randomUUID().toString(true);
 
     public SimpleLockImpl(String lockName, StringRedisTemplate stringRedisTemplate) {
         this.lockName = lockName;
@@ -25,12 +28,22 @@ public class SimpleLockImpl implements ILockUtils {
     @Override
     public boolean retrieveLock(long time) {
 
-        return stringRedisTemplate.opsForValue().setIfAbsent(RedisConstants.SECKILL_STOCK_KEY + lockName, Thread.currentThread().getId() + "", time, TimeUnit.SECONDS);
+        long threadId = Thread.currentThread().getId();
+        String lockId = LOCK_ID + ":" + threadId;
+        return stringRedisTemplate.opsForValue().setIfAbsent(RedisConstants.SECKILL_STOCK_KEY + lockName, lockId, time, TimeUnit.SECONDS);
 
     }
 
     @Override
     public void releaseLock() {
-        stringRedisTemplate.delete(RedisConstants.SECKILL_STOCK_KEY + lockName);
+
+        String lockId = stringRedisTemplate.opsForValue().get(RedisConstants.SECKILL_STOCK_KEY + lockName);
+
+        long threadId = Thread.currentThread().getId();
+        String oldLockId = LOCK_ID + ":" + threadId;
+        //solve the issue of  del the lock by mistake
+        if (oldLockId.equals(lockId)) {
+            stringRedisTemplate.delete(RedisConstants.SECKILL_STOCK_KEY + lockName);
+        }
     }
 }

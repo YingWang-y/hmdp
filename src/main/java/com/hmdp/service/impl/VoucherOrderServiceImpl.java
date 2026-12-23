@@ -65,7 +65,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
 
 
         ILockUtils lockUtils = new SimpleLockImpl(user.getId().toString(), stringRedisTemplate);
-        boolean retrieveLockSuccess = lockUtils.retrieveLock(10);
+        boolean retrieveLockSuccess = lockUtils.retrieveLock(30);
 
         if (!retrieveLockSuccess) {
             return Result.fail("One person can only get one voucher at the same time");
