@@ -16,6 +16,7 @@ public class RedisConstants {
     public static final long LOCK_MAX_WAIT_MS = 3000L;
 
     public static final String LOCK_SHOP_KEY = "lock:shop:";
+    public static final String LOCK_USER_KEY = "lock:user:";
     public static final Long LOCK_SHOP_TTL = 10L;
 
     public static final String SECKILL_STOCK_KEY = "seckill:stock:";
